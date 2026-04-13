@@ -96,7 +96,6 @@ See [`examples/complete`](./examples/complete) for a full working composition th
   - Terraform lint/validate, policy checks, Terratest suites
   - `terraform test` plan-only input validation scenarios from `tests/terraform`
 - The `terraform test` suite includes progressive positive and negative input sets to validate variable constraints and composition wiring without applying infrastructure.
-- Post-deploy Terratest sets `IS_TERRAFORM_IDEMPOTENT_APPLY` to `false` on purpose. A second `terraform apply` can report changes for health-check-related provider behavior; this is a known limitation to revisit later.
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
