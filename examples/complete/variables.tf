@@ -19,7 +19,7 @@ variable "logical_product_family" {
 variable "logical_product_service" {
   description = "Name of the product service for resource naming."
   type        = string
-  default     = "route53"
+  default     = "dns"
 }
 
 variable "class_env" {
