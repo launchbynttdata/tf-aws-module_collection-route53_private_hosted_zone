@@ -75,6 +75,42 @@ run "positive_03_existing_zone_with_health_checks_and_failover_records" {
   }
 }
 
+run "positive_04_create_zone_with_cross_account_accepter_association" {
+  command = plan
+
+  variables {
+    create_zone      = true
+    existing_zone_id = null
+    zone_name        = "route53-private-xa.corp.internal"
+    zone_vpc_id      = "vpc-55555555555555555"
+    zone_vpc_region  = "us-east-2"
+
+    associations = {
+      accepter = {
+        vpc_id                 = "vpc-66666666666666666"
+        vpc_region             = "us-east-2"
+        cross_account_accepter = true
+      }
+    }
+  }
+}
+
+run "positive_05_existing_zone_associations_forced_to_association_resource" {
+  command = plan
+
+  variables {
+    create_zone      = false
+    existing_zone_id = "Z777777777777777"
+
+    associations = {
+      extra = {
+        vpc_id     = "vpc-77777777777777777"
+        vpc_region = "us-east-2"
+      }
+    }
+  }
+}
+
 run "negative_01_existing_zone_id_required_when_create_zone_false" {
   command = plan
 
@@ -188,4 +224,28 @@ run "negative_05_record_with_health_check_requires_routing_policy" {
   }
 
   expect_failures = [var.records]
+}
+
+run "negative_06_timeouts_not_allowed_on_in_account_association" {
+  command = plan
+
+  variables {
+    create_zone      = true
+    existing_zone_id = null
+    zone_name        = "route53-private-timeouts.corp.internal"
+    zone_vpc_id      = "vpc-88888888888888888"
+    zone_vpc_region  = "us-east-2"
+
+    associations = {
+      shared = {
+        vpc_id     = "vpc-99999999999999999"
+        vpc_region = "us-east-2"
+        timeouts = {
+          create = "30m"
+        }
+      }
+    }
+  }
+
+  expect_failures = [var.associations]
 }

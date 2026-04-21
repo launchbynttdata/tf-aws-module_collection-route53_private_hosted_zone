@@ -5,10 +5,17 @@ This example deploys a private Route53 hosted zone module with:
 - Three dedicated VPCs (zone owner, additional association, authorized VPC for cross-account workflow)
 - Default security groups for each VPC (empty rules) so Terratest can clean up VPCs reliably
 - Zone creation in the zone-owner VPC
-- One additional same-account VPC association
+- One additional same-account VPC association (attached directly on the zone via the primitive's `vpc_associations`, not via a separate `aws_route53_zone_association` resource)
 - One cross-account association authorization object
 - One Route53 health check
 - One Route53 `A` record pair with failover routing that references the created health check
+
+> Upgrade note: as of primitive `route53_zone` v1.0.0, same-account entries in
+> `associations` attach on the hosted zone itself. If you applied an earlier version of
+> this example, expect a one-time Terraform plan that destroys
+> `module.route53_private_hosted_zone.module.route53_zone_association["shared"]` and adds
+> a nested `aws_route53_zone.zone.vpc["<association_vpc_id>"]` block; the Route53 service
+> representation is unchanged. See the root module README for details.
 
 This example sets `create_zone = true` and wires `zone_vpc_id` to the created zone VPC. Exercising `create_zone = false` with `existing_zone_id` is covered by the plan-only scenarios under `tests/terraform`, not this root module example.
 
@@ -227,7 +234,7 @@ module "route53_private_hosted_zone" {
 | <a name="output_zone_vpc_id"></a> [zone\_vpc\_id](#output\_zone\_vpc\_id) | Zone owner VPC ID. |
 | <a name="output_association_vpc_id"></a> [association\_vpc\_id](#output\_association\_vpc\_id) | Additional associated VPC ID. |
 | <a name="output_authorized_vpc_id"></a> [authorized\_vpc\_id](#output\_authorized\_vpc\_id) | Authorized VPC ID for cross-account association workflow. |
-| <a name="output_zone_association_id"></a> [zone\_association\_id](#output\_zone\_association\_id) | Route53 zone association ID. |
+| <a name="output_associated_vpc_ids"></a> [associated\_vpc\_ids](#output\_associated\_vpc\_ids) | VPCs associated with the hosted zone (owner + same-account associations). |
 | <a name="output_association_authorization_id"></a> [association\_authorization\_id](#output\_association\_authorization\_id) | Route53 association authorization ID. |
 | <a name="output_health_check_id"></a> [health\_check\_id](#output\_health\_check\_id) | Route53 health check ID created by the module. |
 | <a name="output_health_check_arn"></a> [health\_check\_arn](#output\_health\_check\_arn) | Route53 health check ARN created by the module. |

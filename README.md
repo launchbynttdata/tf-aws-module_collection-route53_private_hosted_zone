@@ -14,6 +14,46 @@ It supports:
 - Creating Route53 health checks
 - Creating Route53 records, including references to module-managed health checks
 
+## Upgrading to primitive `route53_zone` v1.0.0
+
+This module now consumes `module_primitive/route53_zone/aws` `~> 1.0`, which accepts a
+`vpc_associations` list and attaches multiple VPCs as nested `vpc {}` blocks on the
+`aws_route53_zone` resource itself. As a result:
+
+- Same-account entries in `var.associations` (the default, `cross_account_accepter = false`)
+  are no longer created as separate `aws_route53_zone_association` resources. They are merged
+  with the zone owner VPC and rendered on the zone resource. This removes the perpetual
+  `aws_route53_zone_association` add/remove diff that surfaced when an in-account association
+  VPC was listed on the zone by the AWS API.
+- Cross-account accepter-side associations (where this account does not own the zone and must
+  consume an authorization) must set `cross_account_accepter = true` on the entry. Those
+  continue to use `aws_route53_zone_association` via the `route53_zone_association` primitive.
+- When `create_zone = false`, the zone resource is not managed here, so every entry in
+  `var.associations` falls back to `aws_route53_zone_association` regardless of
+  `cross_account_accepter`.
+- `timeouts` on an `associations` entry is only meaningful for the fall-back path
+  (`cross_account_accepter = true` or `create_zone = false`). Setting `timeouts` on an
+  in-account entry is rejected by a variable validation.
+
+### One-time Terraform address change
+
+Upgrading an existing deployment that was using the old single-VPC shape (state under
+`module.<collection_label>.module.route53_zone[0].aws_route53_zone.zone.vpc["0"]` plus
+`module.<collection_label>.module.route53_zone_association["<key>"].aws_route53_zone_association.this`)
+will produce a one-time plan that:
+
+1. Destroys each same-account `aws_route53_zone_association.this`.
+2. Adds nested `aws_route53_zone.zone.vpc["<vpc-id>"]` blocks for the zone owner VPC and each
+   same-account entry on the primitive.
+
+The Route53 service representation is unchanged (the VPCs remain associated with the zone
+throughout), but Terraform has to reconcile addresses. If you want to avoid the address
+churn, add `moved` blocks in your **root** configuration using literal addresses specific to
+your deployment — see the
+[primitive module README](https://github.com/launchbynttdata/tf-aws-module_primitive-route53_zone#upgrade-impact-private-zone-vpc-nested-blocks)
+for a worked example. This collection does not ship `moved` blocks because they depend on
+the root module label you use.
+
 ## Module Composition
 
 - `terraform.registry.launch.nttdata.com/module_library/resource_name/launch`
@@ -34,6 +74,8 @@ module "route53_private_hosted_zone" {
   zone_vpc_id       = "vpc-0123456789abcdef0"
   zone_force_destroy = true
 
+  # Same-account entries attach directly on the hosted zone via the primitive's
+  # vpc_associations input (cross_account_accepter defaults to false).
   associations = {
     shared = {
       vpc_id = "vpc-11111111111111111"
@@ -116,7 +158,7 @@ See [`examples/complete`](./examples/complete) for a full working composition th
 | Name | Source | Version |
 |------|--------|---------|
 | <a name="module_resource_names"></a> [resource\_names](#module\_resource\_names) | terraform.registry.launch.nttdata.com/module_library/resource_name/launch | ~> 2.0 |
-| <a name="module_route53_zone"></a> [route53\_zone](#module\_route53\_zone) | terraform.registry.launch.nttdata.com/module_primitive/route53_zone/aws | ~> 0.1 |
+| <a name="module_route53_zone"></a> [route53\_zone](#module\_route53\_zone) | terraform.registry.launch.nttdata.com/module_primitive/route53_zone/aws | ~> 1.0 |
 | <a name="module_route53_zone_association"></a> [route53\_zone\_association](#module\_route53\_zone\_association) | terraform.registry.launch.nttdata.com/module_primitive/route53_zone_association/aws | ~> 0.1 |
 | <a name="module_route53_vpc_association_authorization"></a> [route53\_vpc\_association\_authorization](#module\_route53\_vpc\_association\_authorization) | terraform.registry.launch.nttdata.com/module_primitive/route53_vpc_association_authorization/aws | ~> 0.1 |
 | <a name="module_route53_health_check"></a> [route53\_health\_check](#module\_route53\_health\_check) | terraform.registry.launch.nttdata.com/module_primitive/route53_health_check/aws | ~> 0.1 |
@@ -147,7 +189,7 @@ See [`examples/complete`](./examples/complete) for a full working composition th
 | <a name="input_zone_vpc_id"></a> [zone\_vpc\_id](#input\_zone\_vpc\_id) | VPC ID used for initial private zone association when create\_zone is true. | `string` | `null` | no |
 | <a name="input_zone_vpc_region"></a> [zone\_vpc\_region](#input\_zone\_vpc\_region) | VPC region for the initial zone association when create\_zone is true. | `string` | `null` | no |
 | <a name="input_zone_force_destroy"></a> [zone\_force\_destroy](#input\_zone\_force\_destroy) | Whether to destroy all records in the hosted zone during destroy when create\_zone is true. | `bool` | `false` | no |
-| <a name="input_associations"></a> [associations](#input\_associations) | Additional VPC associations to create for the private hosted zone. | <pre>map(object({<br/>    vpc_id     = string<br/>    vpc_region = optional(string)<br/>    timeouts = optional(object({<br/>      create = optional(string)<br/>      delete = optional(string)<br/>    }))<br/>  }))</pre> | `{}` | no |
+| <a name="input_associations"></a> [associations](#input\_associations) | Additional VPC associations for the private hosted zone, keyed by logical name.<br/><br/>When create\_zone is true, same-account entries (cross\_account\_accepter = false, the default)<br/>are attached directly on the zone via the primitive's vpc\_associations input, which avoids the<br/>perpetual-diff/idempotency behavior caused by managing them as separate<br/>aws\_route53\_zone\_association resources.<br/><br/>Entries with cross\_account\_accepter = true continue to use aws\_route53\_zone\_association; use<br/>this when the VPC is owned by a different account that has authorized this zone for<br/>association. When create\_zone is false (existing\_zone\_id provided), the collection cannot set<br/>the zone's nested vpc blocks, so every entry falls back to aws\_route53\_zone\_association<br/>regardless of cross\_account\_accepter.<br/><br/>timeouts is only meaningful for entries that go through aws\_route53\_zone\_association (either<br/>cross\_account\_accepter = true or create\_zone = false). | <pre>map(object({<br/>    vpc_id                 = string<br/>    vpc_region             = optional(string)<br/>    cross_account_accepter = optional(bool, false)<br/>    timeouts = optional(object({<br/>      create = optional(string)<br/>      delete = optional(string)<br/>    }))<br/>  }))</pre> | `{}` | no |
 | <a name="input_association_authorizations"></a> [association\_authorizations](#input\_association\_authorizations) | VPC association authorizations to create in the zone-owning account for cross-account association workflows. | <pre>map(object({<br/>    vpc_id     = string<br/>    vpc_region = optional(string)<br/>  }))</pre> | `{}` | no |
 | <a name="input_health_checks"></a> [health\_checks](#input\_health\_checks) | Route53 health checks to create, keyed by logical name. | <pre>map(object({<br/>    type                            = string<br/>    fqdn                            = optional(string)<br/>    ip_address                      = optional(string)<br/>    port                            = optional(number)<br/>    request_interval                = optional(number)<br/>    failure_threshold               = optional(number)<br/>    resource_path                   = optional(string)<br/>    search_string                   = optional(string)<br/>    measure_latency                 = optional(bool)<br/>    invert_healthcheck              = optional(bool)<br/>    disabled                        = optional(bool)<br/>    enable_sni                      = optional(bool)<br/>    child_healthchecks              = optional(set(string))<br/>    child_health_threshold          = optional(number)<br/>    cloudwatch_alarm_name           = optional(string)<br/>    cloudwatch_alarm_region         = optional(string)<br/>    insufficient_data_health_status = optional(string)<br/>    regions                         = optional(set(string))<br/>    reference_name                  = optional(string)<br/>    routing_control_arn             = optional(string)<br/>    tags                            = optional(map(string), {})<br/>    triggers                        = optional(map(string))<br/>  }))</pre> | `{}` | no |
 | <a name="input_default_health_check_regions"></a> [default\_health\_check\_regions](#input\_default\_health\_check\_regions) | Default Route53 health check regions used when a health check does not set regions. | `list(string)` | <pre>[<br/>  "us-east-1",<br/>  "us-west-2",<br/>  "eu-west-1"<br/>]</pre> | no |
@@ -160,7 +202,8 @@ See [`examples/complete`](./examples/complete) for a full working composition th
 | <a name="output_zone_id"></a> [zone\_id](#output\_zone\_id) | Effective hosted zone ID used by this module. |
 | <a name="output_zone_name"></a> [zone\_name](#output\_zone\_name) | Hosted zone name when this module creates the zone; null when using existing\_zone\_id. |
 | <a name="output_zone_arn"></a> [zone\_arn](#output\_zone\_arn) | Hosted zone ARN when this module creates the zone; null when using existing\_zone\_id. |
-| <a name="output_zone_association_ids"></a> [zone\_association\_ids](#output\_zone\_association\_ids) | Map of additional zone association IDs keyed by associations map key. |
+| <a name="output_zone_association_ids"></a> [zone\_association\_ids](#output\_zone\_association\_ids) | Map of aws\_route53\_zone\_association IDs keyed by associations map key. Only populated for entries that route through aws\_route53\_zone\_association (cross\_account\_accepter = true or create\_zone = false). Same-account entries attached directly on the zone are not represented here; see zone\_vpc\_association\_ids. |
+| <a name="output_zone_vpc_association_ids"></a> [zone\_vpc\_association\_ids](#output\_zone\_vpc\_association\_ids) | List of VPC IDs attached directly to the hosted zone (owner VPC plus same-account entries from var.associations). Empty when create\_zone is false. |
 | <a name="output_zone_association_authorization_ids"></a> [zone\_association\_authorization\_ids](#output\_zone\_association\_authorization\_ids) | Map of VPC association authorization IDs keyed by association\_authorizations map key. |
 | <a name="output_health_check_ids"></a> [health\_check\_ids](#output\_health\_check\_ids) | Map of Route53 health check IDs keyed by health\_checks map key. |
 | <a name="output_health_check_arns"></a> [health\_check\_arns](#output\_health\_check\_arns) | Map of Route53 health check ARNs keyed by health\_checks map key. |

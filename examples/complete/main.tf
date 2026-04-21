@@ -94,6 +94,8 @@ module "route53_private_hosted_zone" {
   zone_vpc_region    = var.zone_vpc_region
   zone_force_destroy = var.zone_force_destroy
 
+  # Same-account associations default to cross_account_accepter = false and are attached
+  # directly on the zone via the primitive's vpc_associations input.
   associations = {
     shared = {
       vpc_id     = module.association_vpc.vpc_id

@@ -132,16 +132,44 @@ variable "zone_force_destroy" {
 }
 
 variable "associations" {
-  description = "Additional VPC associations to create for the private hosted zone."
+  description = <<-EOT
+    Additional VPC associations for the private hosted zone, keyed by logical name.
+
+    When create_zone is true, same-account entries (cross_account_accepter = false, the default)
+    are attached directly on the zone via the primitive's vpc_associations input, which avoids the
+    perpetual-diff/idempotency behavior caused by managing them as separate
+    aws_route53_zone_association resources.
+
+    Entries with cross_account_accepter = true continue to use aws_route53_zone_association; use
+    this when the VPC is owned by a different account that has authorized this zone for
+    association. When create_zone is false (existing_zone_id provided), the collection cannot set
+    the zone's nested vpc blocks, so every entry falls back to aws_route53_zone_association
+    regardless of cross_account_accepter.
+
+    timeouts is only meaningful for entries that go through aws_route53_zone_association (either
+    cross_account_accepter = true or create_zone = false).
+  EOT
   type = map(object({
-    vpc_id     = string
-    vpc_region = optional(string)
+    vpc_id                 = string
+    vpc_region             = optional(string)
+    cross_account_accepter = optional(bool, false)
     timeouts = optional(object({
       create = optional(string)
       delete = optional(string)
     }))
   }))
   default = {}
+
+  validation {
+    condition = alltrue([
+      for k, v in var.associations : (
+        !var.create_zone
+        || coalesce(v.cross_account_accepter, false)
+        || try(v.timeouts, null) == null
+      )
+    ])
+    error_message = "associations[*].timeouts can only be set when cross_account_accepter = true or create_zone = false, because in-account entries are attached on the zone resource and do not use aws_route53_zone_association."
+  }
 }
 
 variable "association_authorizations" {

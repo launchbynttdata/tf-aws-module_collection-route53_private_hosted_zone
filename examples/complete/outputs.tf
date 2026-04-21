@@ -40,9 +40,9 @@ output "authorized_vpc_id" {
   value       = module.authorized_vpc.vpc_id
 }
 
-output "zone_association_id" {
-  description = "Route53 zone association ID."
-  value       = module.route53_private_hosted_zone.zone_association_ids["shared"]
+output "associated_vpc_ids" {
+  description = "VPCs associated with the hosted zone (owner + same-account associations)."
+  value       = module.route53_private_hosted_zone.zone_vpc_association_ids
 }
 
 output "association_authorization_id" {

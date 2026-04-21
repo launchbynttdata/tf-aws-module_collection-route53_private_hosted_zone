@@ -32,25 +32,43 @@ locals {
   generated_zone_name = format("%s.%s", module.resource_names["hosted_zone"].dns_compliant_minimal_random_suffix, var.zone_domain)
   effective_zone_name = coalesce(var.zone_name, local.generated_zone_name)
   effective_zone_id   = var.create_zone ? module.route53_zone[0].zone_id : var.existing_zone_id
+
+  # vpc_associations on the primitive can only be set when this module creates the zone.
+  # When create_zone is false, all associations fall back to aws_route53_zone_association.
+  in_account_association_allowed = var.create_zone
+
+  vpc_associations_list = [
+    for k, v in var.associations : {
+      vpc_id     = v.vpc_id
+      vpc_region = coalesce(v.vpc_region, data.aws_region.current.name)
+    }
+    if local.in_account_association_allowed && !coalesce(v.cross_account_accepter, false)
+  ]
+
+  zone_association_entries = {
+    for k, v in var.associations : k => v
+    if !local.in_account_association_allowed || coalesce(v.cross_account_accepter, false)
+  }
 }
 
 module "route53_zone" {
   source  = "terraform.registry.launch.nttdata.com/module_primitive/route53_zone/aws"
-  version = "~> 0.1"
+  version = "~> 1.0"
   count   = var.create_zone ? 1 : 0
 
-  name          = local.effective_zone_name
-  comment       = var.zone_comment
-  tags          = var.tags
-  vpc_id        = var.zone_vpc_id
-  vpc_region    = coalesce(var.zone_vpc_region, data.aws_region.current.name)
-  force_destroy = var.zone_force_destroy
+  name             = local.effective_zone_name
+  comment          = var.zone_comment
+  tags             = var.tags
+  vpc_id           = var.zone_vpc_id
+  vpc_region       = coalesce(var.zone_vpc_region, data.aws_region.current.name)
+  vpc_associations = local.vpc_associations_list
+  force_destroy    = var.zone_force_destroy
 }
 
 module "route53_zone_association" {
   source   = "terraform.registry.launch.nttdata.com/module_primitive/route53_zone_association/aws"
   version  = "~> 0.1"
-  for_each = var.associations
+  for_each = local.zone_association_entries
 
   zone_id    = local.effective_zone_id
   vpc_id     = each.value.vpc_id

@@ -2,6 +2,7 @@ package testimpl
 
 import (
   "context"
+  "encoding/json"
   "fmt"
   "strconv"
   "strings"
@@ -25,7 +26,7 @@ type deploymentOutputs struct {
   zoneVPCID                  string
   associationVPCID           string
   authorizedVPCID            string
-  zoneAssociationID          string
+  associatedVPCIDs           []string
   associationAuthorizationID string
   healthCheckID              string
   healthCheckARN             string
@@ -67,6 +68,10 @@ func readOutputs(t *testing.T, ctx types.TestContext) deploymentOutputs {
   ttl, err := strconv.ParseInt(ttlString, 10, 64)
   require.NoError(t, err, "record_ttl output must be parseable as int64")
 
+  associatedVPCIDsJSON := terraform.OutputJson(t, opts, "associated_vpc_ids")
+  var associatedVPCIDs []string
+  require.NoError(t, json.Unmarshal([]byte(associatedVPCIDsJSON), &associatedVPCIDs), "associated_vpc_ids output must be a JSON list of strings")
+
   return deploymentOutputs{
     zoneID:                     terraform.Output(t, opts, "zone_id"),
     zoneName:                   terraform.Output(t, opts, "zone_name"),
@@ -74,7 +79,7 @@ func readOutputs(t *testing.T, ctx types.TestContext) deploymentOutputs {
     zoneVPCID:                  terraform.Output(t, opts, "zone_vpc_id"),
     associationVPCID:           terraform.Output(t, opts, "association_vpc_id"),
     authorizedVPCID:            terraform.Output(t, opts, "authorized_vpc_id"),
-    zoneAssociationID:          terraform.Output(t, opts, "zone_association_id"),
+    associatedVPCIDs:           associatedVPCIDs,
     associationAuthorizationID: terraform.Output(t, opts, "association_authorization_id"),
     healthCheckID:              terraform.Output(t, opts, "health_check_id"),
     healthCheckARN:             terraform.Output(t, opts, "health_check_arn"),
@@ -109,8 +114,9 @@ func verifyOutputsContract(t *testing.T, outputs deploymentOutputs) {
   assert.NotEqual(t, outputs.zoneVPCID, outputs.associationVPCID, "association_vpc_id should be different from zone_vpc_id")
   assert.NotEqual(t, outputs.zoneVPCID, outputs.authorizedVPCID, "authorized_vpc_id should be different from zone_vpc_id")
 
-  assert.Contains(t, outputs.zoneAssociationID, outputs.zoneID, "zone_association_id should include zone_id")
-  assert.Contains(t, outputs.zoneAssociationID, outputs.associationVPCID, "zone_association_id should include association_vpc_id")
+  assert.Contains(t, outputs.associatedVPCIDs, outputs.zoneVPCID, "associated_vpc_ids should include the zone owner VPC")
+  assert.Contains(t, outputs.associatedVPCIDs, outputs.associationVPCID, "associated_vpc_ids should include the additional same-account association VPC")
+  assert.NotContains(t, outputs.associatedVPCIDs, outputs.authorizedVPCID, "associated_vpc_ids should not include the cross-account authorized VPC (accepter lives in the other account)")
 
   assert.Contains(t, outputs.associationAuthorizationID, outputs.zoneID, "association_authorization_id should include zone_id")
   assert.Contains(t, outputs.associationAuthorizationID, outputs.authorizedVPCID, "association_authorization_id should include authorized_vpc_id")

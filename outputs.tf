@@ -26,8 +26,16 @@ output "zone_arn" {
 }
 
 output "zone_association_ids" {
-  description = "Map of additional zone association IDs keyed by associations map key."
+  description = "Map of aws_route53_zone_association IDs keyed by associations map key. Only populated for entries that route through aws_route53_zone_association (cross_account_accepter = true or create_zone = false). Same-account entries attached directly on the zone are not represented here; see zone_vpc_association_ids."
   value       = { for k, v in module.route53_zone_association : k => v.id }
+}
+
+output "zone_vpc_association_ids" {
+  description = "List of VPC IDs attached directly to the hosted zone (owner VPC plus same-account entries from var.associations). Empty when create_zone is false."
+  value = var.create_zone ? distinct(concat(
+    var.zone_vpc_id == null ? [] : [var.zone_vpc_id],
+    [for a in local.vpc_associations_list : a.vpc_id],
+  )) : []
 }
 
 output "zone_association_authorization_ids" {
