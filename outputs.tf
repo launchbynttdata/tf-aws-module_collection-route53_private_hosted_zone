@@ -26,7 +26,7 @@ output "zone_arn" {
 }
 
 output "zone_association_ids" {
-  description = "Map of aws_route53_zone_association IDs keyed by associations map key. Only populated for entries that route through aws_route53_zone_association (cross_account_accepter = true or create_zone = false). Same-account entries attached directly on the zone are not represented here; see zone_vpc_association_ids."
+  description = "Map of aws_route53_zone_association IDs (cross-account and existing-zone only). See zone_vpc_association_ids for same-account VPCs."
   value       = { for k, v in module.route53_zone_association : k => v.id }
 }
 

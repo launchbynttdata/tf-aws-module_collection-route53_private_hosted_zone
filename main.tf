@@ -95,6 +95,7 @@ module "route53_health_check" {
   fqdn       = each.value.fqdn
   ip_address = each.value.ip_address
   port       = each.value.port
+  # HTTP and TCP health checks use AWS-compatible defaults when callers omit values; other types pass through explicit input.
   request_interval = contains(["HTTP", "HTTPS", "HTTP_STR_MATCH", "HTTPS_STR_MATCH", "TCP"], each.value.type) ? (
     coalesce(each.value.request_interval, 30)
   ) : each.value.request_interval

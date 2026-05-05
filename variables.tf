@@ -74,18 +74,13 @@ variable "create_zone" {
   default     = true
 
   validation {
-    condition     = var.create_zone || var.existing_zone_id != null
-    error_message = "When create_zone is false, existing_zone_id must be provided."
-  }
-
-  validation {
-    condition     = !var.create_zone || var.existing_zone_id == null
-    error_message = "When create_zone is true, existing_zone_id must be null."
+    condition     = (var.create_zone && var.existing_zone_id == null) || (!var.create_zone && var.existing_zone_id != null)
+    error_message = "Exactly one of create_zone=true (with existing_zone_id=null) or create_zone=false (with a non-null existing_zone_id) must be set."
   }
 }
 
 variable "existing_zone_id" {
-  description = "Existing private hosted zone ID to use when create_zone is false."
+  description = "Existing private hosted zone ID to use when create_zone is false. When set, zone creation is skipped and VPC associations are managed with aws_route53_zone_association."
   type        = string
   default     = null
 }
@@ -217,7 +212,7 @@ variable "default_health_check_regions" {
 
   validation {
     condition     = length(var.default_health_check_regions) >= 3
-    error_message = "default_health_check_regions must contain at least three AWS regions."
+    error_message = "default_health_check_regions must contain at least three AWS regions (examples: us-east-1, us-west-2, eu-west-1)."
   }
 }
 
